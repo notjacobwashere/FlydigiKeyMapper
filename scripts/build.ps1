@@ -29,7 +29,7 @@ if(-not$vcvars){throw 'MSVC C++ tools and Windows SDK are required'}
 $native=Join-Path $root 'artifacts\build-native.cmd'
 @"
 @call "$vcvars" >nul
-cl /nologo /LD /MT /EHsc /std:c++17 "$root\src\VendorBridge.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib
+cl /nologo /LD /MT /EHsc /std:c++17 "$root\src\VendorBridge.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib bcrypt.lib
 "@ | Set-Content -LiteralPath $native -Encoding ascii
 & cmd.exe /c $native;if($LASTEXITCODE -ne 0){throw 'Native build failed'}
 # Copy runtime licensing from the exact restored NuGet runtime packs.
