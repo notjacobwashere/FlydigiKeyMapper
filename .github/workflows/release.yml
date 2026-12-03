@@ -1,7 +1,8 @@
 name: Build and release
 on:
   push:
-    branches: [experimental/standalone-vader5s]
+    branches: [main, experimental/issue-1-native-isolation]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -32,7 +33,60 @@ jobs:
           path: |
             artifacts/FlydigiKeyMapper-Setup-*-x64.exe
             artifacts/SHA256SUMS.txt
-            docs/DIRECT-USB-TEST.md
             artifacts/USBPcap-LICENSES.txt
             artifacts/usbpcap-src-incl-pdb-1.5.4.0.7z
           if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/experimental/issue-1-native-isolation')
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: artifacts
+      - name: Publish tagged release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version=([xml](Get-Content ./src/FlydigiKeyMapper.csproj)).Project.PropertyGroup.Version
+          $tag="v$version"
+          $ref=$env:GITHUB_REF
+          if ($ref.StartsWith('refs/tags/') -and $ref -ne "refs/tags/$tag") { throw 'Tag and app version must match' }
+          if ($ref.StartsWith('refs/heads/') -and $tag -ne 'v0.2.4-beta.2') { throw 'Branch publication is limited to the issue 1 beta' }
+          $PSNativeCommandUseErrorActionPreference=$false
+          gh release view $tag --json url 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host 'An existing release or draft is preserved.'
+          } else {
+            $files=@(Get-ChildItem artifacts -File | ForEach-Object FullName)
+            if ($files.Count -ne 4) { throw 'Expected the installer, checksums, and USBPcap source and licenses' }
+            $flags=@()
+            if ($version.Contains('-')) { $flags+=@('--prerelease','--latest=false') }
+            gh release create $tag @files --target $env:GITHUB_SHA --title "Flydigi Key Mapper $version" --notes-file docs/BETA-2.md @flags
+            if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
+          }
+
+      - name: Mark the earlier beta superseded
+        if: github.ref == 'refs/heads/experimental/issue-1-native-isolation'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $older='v0.2.4-beta.1'
+          $newer='v0.2.4-beta.2'
+          $url=gh release view $newer --json url --jq .url
+          if ($LASTEXITCODE -ne 0) { throw 'Could not confirm the replacement prerelease' }
+          $old=gh release view $older --json body | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the earlier beta' }
+          $notice="Superseded for testing by [$newer]($url). The original installer is available for rollback."
+          if ($old.body -notlike '*Superseded for testing by*') {
+            $notesPath=Join-Path $env:RUNNER_TEMP 'beta-1-notes.md'
+            [IO.File]::WriteAllText($notesPath, $notice + "`n`n" + $old.body)
+            gh release edit $older --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw 'Could not update the earlier beta notes' }
+          }

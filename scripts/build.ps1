@@ -42,7 +42,9 @@ Copy-Item -LiteralPath $redist.FullName -Destination (Join-Path $dep 'GameInputR
 $native=Join-Path $root 'artifacts\build-native.cmd'
 @"
 @call "$vcvars" >nul
-cl /nologo /LD /MT /EHsc /std:c++17 /I"$($header.DirectoryName)" "$root\src\DirectGameInput.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib "$($gameInputLib.FullName)"
+cl /nologo /LD /MT /EHsc /std:c++17 "$root\src\VendorBridge.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib bcrypt.lib
+@if errorlevel 1 exit /b 1
+cl /nologo /LD /MT /EHsc /std:c++17 /I"$($header.DirectoryName)" "$root\src\DirectGameInput.cpp" /Fe:"$app\DirectGameInput.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib "$($gameInputLib.FullName)"
 "@ | Set-Content -LiteralPath $native -Encoding ascii
 & cmd.exe /c $native;if($LASTEXITCODE -ne 0){throw 'Native build failed'}
 $selfTest=Start-Process -FilePath (Join-Path $app 'FlydigiKeyMapper.exe') -ArgumentList '--self-test' -Wait -PassThru
