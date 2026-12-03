@@ -8,3 +8,7 @@ Flydigi Key Mapper's own code is MIT licensed. Third-party licenses remain separ
 
 USB discovery uses Windows' published hub information queries and USBPcap's published GET_HUB_SYMLINK query. No undocumented XboxGIP subscription, binary patch, or driver replacement is used.
 
+
+## Microsoft GameInput
+
+The direct USB test installer bundles the unmodified signed GameInput redistributable from the Microsoft.GameInput NuGet package. Microsoft licenses the runtime separately.
