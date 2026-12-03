@@ -1,8 +1,7 @@
 name: Build and release
 on:
   push:
-    branches: [main, experimental/issue-1-native-isolation]
-    tags: ['v*']
+    branches: [experimental/standalone-vader5s]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -33,40 +32,7 @@ jobs:
           path: |
             artifacts/FlydigiKeyMapper-Setup-*-x64.exe
             artifacts/SHA256SUMS.txt
+            docs/DIRECT-USB-TEST.md
             artifacts/USBPcap-LICENSES.txt
             artifacts/usbpcap-src-incl-pdb-1.5.4.0.7z
           if-no-files-found: error
-  publish:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/experimental/issue-1-native-isolation')
-    needs: build
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-installer
-          path: artifacts
-      - name: Publish tagged release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version=([xml](Get-Content ./src/FlydigiKeyMapper.csproj)).Project.PropertyGroup.Version
-          $tag="v$version"
-          $ref=$env:GITHUB_REF
-          if ($ref.StartsWith('refs/tags/') -and $ref -ne "refs/tags/$tag") { throw 'Tag and app version must match' }
-          if ($ref.StartsWith('refs/heads/') -and $tag -ne 'v0.2.4-beta.1') { throw 'Branch publication is limited to the issue 1 beta' }
-          $PSNativeCommandUseErrorActionPreference=$false
-          gh release view $tag --json url 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            Write-Host 'An existing release or draft is preserved.'
-          } else {
-            $files=@(Get-ChildItem artifacts -File | ForEach-Object FullName)
-            if ($files.Count -ne 4) { throw 'Expected the installer, checksums, and USBPcap source and licenses' }
-            $flags=@()
-            if ($version.Contains('-')) { $flags+=@('--prerelease','--latest=false') }
-            gh release create $tag @files --target $env:GITHUB_SHA --title "Flydigi Key Mapper $version" --generate-notes @flags
-            if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
-          }

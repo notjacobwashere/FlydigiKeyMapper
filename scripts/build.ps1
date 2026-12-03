@@ -27,10 +27,22 @@ $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\v
 $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 $vcvars=if($vs){Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'}else{(Get-Item "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvars64.bat" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName}
 if(-not$vcvars){throw 'MSVC C++ tools and Windows SDK are required'}
+$gameInputVersion='4.1.315'
+$packages=Join-Path $dep 'packages'
+& nuget install Microsoft.GameInput -Version $gameInputVersion -OutputDirectory $packages -NonInteractive -Source 'https://api.nuget.org/v3/index.json'
+if($LASTEXITCODE -ne 0){throw 'Microsoft.GameInput restore failed'}
+$package=Join-Path $packages "Microsoft.GameInput.$gameInputVersion"
+$header=Get-ChildItem $package -Recurse -File -Filter GameInput.h | Select-Object -First 1
+$gameInputLib=Get-ChildItem $package -Recurse -File -Filter GameInput.lib | Where-Object {$_.DirectoryName -match '[\\/](x64|amd64)([\\/]|$)'} | Select-Object -First 1
+$redist=Get-ChildItem $package -Recurse -File -Filter GameInputRedist.msi | Select-Object -First 1
+if(!$header -or !$gameInputLib -or !$redist){throw 'GameInput headers, x64 library or redistributable missing'}
+$signature=Get-AuthenticodeSignature -LiteralPath $redist.FullName
+if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation'){throw 'GameInput redistributable signature failed verification'}
+Copy-Item -LiteralPath $redist.FullName -Destination (Join-Path $dep 'GameInputRedist.msi') -Force
 $native=Join-Path $root 'artifacts\build-native.cmd'
 @"
 @call "$vcvars" >nul
-cl /nologo /LD /MT /EHsc /std:c++17 "$root\src\VendorBridge.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib bcrypt.lib
+cl /nologo /LD /MT /EHsc /std:c++17 /I"$($header.DirectoryName)" "$root\src\DirectGameInput.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib "$($gameInputLib.FullName)"
 "@ | Set-Content -LiteralPath $native -Encoding ascii
 & cmd.exe /c $native;if($LASTEXITCODE -ne 0){throw 'Native build failed'}
 $selfTest=Start-Process -FilePath (Join-Path $app 'FlydigiKeyMapper.exe') -ArgumentList '--self-test' -Wait -PassThru

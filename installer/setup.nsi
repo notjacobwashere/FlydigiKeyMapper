@@ -22,11 +22,11 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Flydigi Key Mapper Setup"
 VIAddVersionKey "LegalCopyright" "Copyright notjacobwashere"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "Map the Vader 5S extra buttons to keyboard and numpad keys.$\r$\n$\r$\nSetup gets the required Flydigi app from Microsoft Store if missing. Store approval or sign-in may be required.$\r$\n$\r$\nSetup can install USBPcap's official signed USB filter. Restart Windows afterward. Only one Vader 5S is supported at a time."
+!define MUI_WELCOMEPAGE_TEXT "Map the Vader 5S extra buttons to keyboard and numpad keys.$\r$\n$\r$\nThis test installer includes the Microsoft GameInput runtime for direct USB commands.$\r$\n$\r$\nSetup can install USBPcap's official signed USB filter. Restart Windows afterward. Only one Vader 5S is supported at a time."
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 !define MUI_FINISHPAGE_RUN "$INSTDIR\FlydigiKeyMapper.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch Flydigi Key Mapper"
-!define MUI_FINISHPAGE_TEXT "Setup is complete. If USBPcap was installed, save your work and restart Windows before using the mapper. Setup will not restart your PC automatically.$\r$\n$\r$\nClose Flydigi Space Station while using the mapper."
+!define MUI_FINISHPAGE_TEXT "Setup is complete. If USBPcap was installed, save your work and restart Windows before using the mapper. Setup will not restart your PC automatically.$\r$\n$\r$\nTest with a single wired Vader 5S."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "..\LICENSE"
 !insertmacro MUI_PAGE_COMPONENTS
@@ -60,7 +60,6 @@ Section "Flydigi Key Mapper" App
  CreateDirectory "$SMPROGRAMS\Flydigi Key Mapper"
  CreateShortcut "$SMPROGRAMS\Flydigi Key Mapper\Flydigi Key Mapper.lnk" "$INSTDIR\FlydigiKeyMapper.exe"
  CreateShortcut "$SMPROGRAMS\Flydigi Key Mapper\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
- WriteINIStr "$SMPROGRAMS\Flydigi Key Mapper\Flydigi Store app.url" "InternetShortcut" "URL" "https://apps.microsoft.com/detail/9NB9DQG1BN6P"
  ExecWait '"$INSTDIR\FlydigiKeyMapper.exe" --refresh-startup' $0
 SectionEnd
 Section "USBPcap driver (restart required if missing)" Driver
@@ -83,15 +82,18 @@ Section "USBPcap driver (restart required if missing)" Driver
   DetailPrint "Existing USBPcap installation kept."
  ${EndIf}
 SectionEnd
-Section "Flydigi Store dependency (download if missing)" Flydigi
+Section "Microsoft GameInput runtime" GameInput
  SectionIn RO
  InitPluginsDir
  SetOutPath "$PLUGINSDIR"
- File "install-flydigi.ps1"
- DetailPrint "Checking Flydigi Store dependency..."
- ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$PLUGINSDIR\install-flydigi.ps1"' $0
- ${If} $0 != 0
-  MessageBox MB_ICONEXCLAMATION "Flydigi dependency was not installed. Run setup again to complete dependency installation before using the mapper."
+ File "..\artifacts\dependencies\GameInputRedist.msi"
+ DetailPrint "Installing the signed Microsoft GameInput runtime..."
+ ExecWait '"$SYSDIR\msiexec.exe" /i "$PLUGINSDIR\GameInputRedist.msi" /qn /norestart' $0
+ ${If} $0 == 3010
+  SetRebootFlag true
+ ${ElseIf} $0 != 0
+  MessageBox MB_ICONEXCLAMATION "GameInput installer returned $0. Verify Microsoft GameInput is installed before testing."
+  SetErrorLevel 1
  ${EndIf}
 SectionEnd
 Function CheckClosed
