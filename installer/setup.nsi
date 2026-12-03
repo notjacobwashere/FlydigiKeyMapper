@@ -13,7 +13,10 @@ InstallDir "$PROGRAMFILES64\Flydigi Key Mapper"
 InstallDirRegKey HKLM "Software\FlydigiKeyMapper" "InstallDir"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-VIProductVersion "${VERSION}.0"
+!ifndef PRODUCT_VERSION
+ !define PRODUCT_VERSION "${VERSION}.0"
+!endif
+VIProductVersion "${PRODUCT_VERSION}"
 VIAddVersionKey "ProductName" "Flydigi Key Mapper"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Flydigi Key Mapper Setup"

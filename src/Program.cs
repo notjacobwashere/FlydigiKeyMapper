@@ -1,7 +1,7 @@
 namespace FlydigiKeyMapper;
 static class Program {
  [STAThread] static void Main(string[] args) {
- if(args.Contains("--vendor-worker")){IsolatedVendorInput.RunWorker();return;}
+ if(args is ["--vendor-worker" or "--vendor-worker-test"]){IsolatedVendorInput.RunWorker(args[0]);return;}
  bool diagnostic=args.Any(a=>a=="--render-ui"||a=="--preview-ui"||a=="--refresh-startup"||a=="--remove-startup"||a=="--self-test"||a=="--diagnose"||a=="--gameinput-diag"||a=="--vendor-diag");using var mutex=new Mutex(!diagnostic,"Local\\FlydigiKeyMapper",out bool first); if(!diagnostic&&!first)return;
  ApplicationConfiguration.Initialize();AppPaths.TestMode=args.Contains("--self-test")||args.Contains("--render-ui")||args.Contains("--preview-ui");if(args.Contains("--refresh-startup")){if(StartupTask.Enabled)StartupTask.Set(true);return;}if(args.Contains("--remove-startup")){StartupTask.Set(false);return;}
  if(args.Contains("--gameinput-diag")){File.WriteAllText(AppPaths.FilePath("gameinput.txt"),Native.Devices());return;}

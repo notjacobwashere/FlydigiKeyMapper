@@ -3,7 +3,8 @@ $ErrorActionPreference='Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT='1';$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE='1'
 $root=Split-Path $PSScriptRoot -Parent
 $project=Join-Path $root 'src\FlydigiKeyMapper.csproj'
-$version=([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
+$metadata=([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup
+$version=$metadata.Version
 $app=Join-Path $root 'artifacts\app';$dep=Join-Path $root 'artifacts\dependencies'
 New-Item -ItemType Directory $app,$dep -Force | Out-Null
 function Download([string[]]$Urls,[string]$Path,[string]$Hash){
@@ -29,9 +30,11 @@ if(-not$vcvars){throw 'MSVC C++ tools and Windows SDK are required'}
 $native=Join-Path $root 'artifacts\build-native.cmd'
 @"
 @call "$vcvars" >nul
-cl /nologo /LD /MT /EHsc /std:c++17 "$root\src\VendorBridge.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib
+cl /nologo /LD /MT /EHsc /std:c++17 "$root\src\VendorBridge.cpp" "$root\src\UsbDiscovery.cpp" /Fe:"$app\VendorBridge.dll" /Fo:"$root\artifacts\\" /link windowsapp.lib user32.lib bcrypt.lib
 "@ | Set-Content -LiteralPath $native -Encoding ascii
 & cmd.exe /c $native;if($LASTEXITCODE -ne 0){throw 'Native build failed'}
+$selfTest=Start-Process -FilePath (Join-Path $app 'FlydigiKeyMapper.exe') -ArgumentList '--self-test' -Wait -PassThru
+if($selfTest.ExitCode -ne 0){throw "Mapper self-test failed: $($selfTest.ExitCode)"}
 # Copy runtime licensing from the exact restored NuGet runtime packs.
 $nuget=if($env:NUGET_PACKAGES){$env:NUGET_PACKAGES}else{Join-Path $env:USERPROFILE '.nuget\packages'}
 $assets=Get-Content (Join-Path $root 'src\obj\project.assets.json') -Raw | ConvertFrom-Json -AsHashtable
@@ -49,7 +52,7 @@ $files=Get-ChildItem -LiteralPath $app -File -Recurse | Where-Object {$_.FullNam
 $remove=@($files | ForEach-Object {'Delete "$INSTDIR\'+[IO.Path]::GetRelativePath($app,$_.FullName)+'"'})
 $remove+=@(Get-ChildItem -LiteralPath $app -Directory -Recurse | Sort-Object {$_.FullName.Length} -Descending | ForEach-Object {'RMDir "$INSTDIR\'+[IO.Path]::GetRelativePath($app,$_.FullName)+'"'})
 $remove | Set-Content (Join-Path $root 'installer\uninstall-files.nsh')
-& $Makensis '/WX' ('/DVERSION='+$version) (Join-Path $root 'installer\setup.nsi');if($LASTEXITCODE -ne 0){throw 'Installer compilation failed'}
+& $Makensis '/WX' ('/DVERSION='+$version) ('/DPRODUCT_VERSION='+$metadata.FileVersion) (Join-Path $root 'installer\setup.nsi');if($LASTEXITCODE -ne 0){throw 'Installer compilation failed'}
 $artifacts=Join-Path $root 'artifacts'
 Copy-Item (Join-Path $dep 'usbpcap-src-incl-pdb-1.5.4.0.7z') $artifacts -Force
 Copy-Item (Join-Path $dep 'USBPcap-LICENSES.txt') $artifacts -Force

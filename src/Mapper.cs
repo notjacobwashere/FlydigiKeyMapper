@@ -537,6 +537,14 @@ sealed partial class Mapper : Form, IMessageFilter
         mapper.pollTimer.Start();
         mapper.PollSafely(() => throw new InvalidOperationException("Injected polling failure"));
         Check(!mapper.pollTimer.Enabled && !mapper.outputAllowed, "Polling failure stops output");
+        using var worker = new IsolatedVendorInput("--vendor-worker-test");
+        Check(SpinWait.SpinUntil(() => worker.Poll().Contains("V:10"), 5000),
+            "Windows GUI worker writes to redirected standard output");
+        Check(SpinWait.SpinUntil(() => worker.Poll().Length == 0, 900),
+            "A silent worker expires stale input");
+        Check(SpinWait.SpinUntil(() => worker.Info.Contains("stopped after repeated failures"), 20000),
+            "Malformed worker snapshots trigger bounded restarts");
+        Check(worker.Poll().Length == 0, "Exhausted worker retries clear input");
         return string.Join(Environment.NewLine, results);
     }
 }

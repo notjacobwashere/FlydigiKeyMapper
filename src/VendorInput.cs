@@ -33,7 +33,7 @@ sealed class VendorInput:IDisposable {
  }catch(OperationCanceledException)when(stop.IsCancellationRequested){break;}catch(Exception e) when(e is not AccessViolationException){Status("USB reader: "+e.Message);}
  Interlocked.Exchange(ref received,0);Volatile.Write(ref code,0x64);try{await Task.Delay(2500,stop.Token);}catch(OperationCanceledException){break;}
  }}
- public string[] Poll(){long age=Environment.TickCount64-Interlocked.Read(ref received);int key=Volatile.Read(ref code);if(Interlocked.Read(ref received)>0&&age<500){Status("Vader 5S • USB background input active");return Codes.Contains(key)?[$"V:{key:X2}"]:[];}return [];}
+ public string[] Poll(out bool fresh){long timestamp=Interlocked.Read(ref received);int key=Volatile.Read(ref code);fresh=timestamp>0&&Environment.TickCount64-timestamp<500;if(fresh){Status("Vader 5S • USB background input active");return Codes.Contains(key)?[$"V:{key:X2}"]:[];}return [];}
  public void Dispose(){if(disposed)return;disposed=true;stop.Cancel();try{reader?.Wait(3000);}catch(AggregateException){}}
 }
 
