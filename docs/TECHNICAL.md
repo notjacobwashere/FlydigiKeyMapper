@@ -69,3 +69,5 @@ The GitHub workflow builds pull requests and `main`, and publishes an installer 
 ## License
 
 Our code is [MIT licensed](../LICENSE). [Third-party notices](../THIRD-PARTY-NOTICES.md) cover USBPcap, Microsoft runtime/interoperability files and the separate Flydigi dependency. Each installer includes USBPcap's complete matching source archive and license texts..
+
+The Windows bridge in this repair supports the verified x64 Flydigi Space Station for Xbox 1.1.8.0 device component. It checks the component hash before calling its native interface. Other component builds require ABI verification before support can be added.
