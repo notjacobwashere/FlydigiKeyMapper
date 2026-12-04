@@ -4,7 +4,16 @@ Map the **Flydigi Vader 5S** extra buttons **C, Z, LM, RM, M1 and M2** to keyboa
 
 [Download the Windows installer](https://github.com/notjacobwashere/FlydigiKeyMapper/releases/latest) · [Report a problem](https://github.com/notjacobwashere/FlydigiKeyMapper/issues)
 
-## Install
+## Install — v0.2.4-beta.2
+
+1. Download the [beta installer](https://github.com/notjacobwashere/FlydigiKeyMapper/releases/tag/v0.2.4-beta.2). Space Station is optional for installation; its proprietary files are not redistributed.
+2. Run the Setup EXE. It bundles .NET and automatically attempts to install Microsoft GameInput via MSI; select the official USBPcap 1.5.4.0 component if missing. USBPcap remains required for button capture. Setup warns if GameInput installation fails.
+3. Uncheck **Launch Flydigi Key Mapper** and restart Windows if USBPcap was newly installed or GameInput requests a restart. Setup does not restart Windows automatically.
+4. Close competing capture tools, connect one wired Vader 5S, and launch the mapper with administrator approval.
+
+Source inspection confirms the installer and fallback logic, not successful physical operation without Space Station. See [hardware testing](HARDWARE-TESTING.md).
+
+## Install — earlier stable releases
 
 1. Install [Flydigi Space Station for Xbox from Microsoft Store](https://apps.microsoft.com/detail/9NB9DQG1BN6P). Its component is required; Flydigi's proprietary files are not included in our downloads.
 2. Run `FlydigiKeyMapper-Setup-<version>-x64.exe`. The checked **Launch Flydigi Key Mapper** option opens the app when you click Finish; uncheck it to skip launching. Setup installs the app and offers the official signed **USBPcap 1.5.4.0** USB filter if it is missing. A separate .NET installation is unnecessary.
@@ -28,7 +37,9 @@ No channel or USB address is hardcoded. On connection and after a stream timeout
 
 Only the matched physical controller is captured. Capture bytes are decoded in memory; the app does not save USB captures or capture keyboard USB devices. A stale stream releases mapped keys and triggers discovery again.
 
-The app loads Flydigi's command component from the user's installed Store app, importing its required files into a local installation cache because WindowsApps may prevent direct loading. No Flydigi binaries are redistributed. The component sends the observed stream-start/heartbeat commands. USBPcap receives the button reports in the background. The bridge does **not** use undocumented XboxGIP subscriptions or patch any driver.
+For earlier stable releases, the app loads Flydigi's command component from the user's installed Store app, importing its required files into a local installation cache because WindowsApps may prevent direct loading. No Flydigi binaries are redistributed. The component sends the observed stream-start/heartbeat commands. USBPcap receives the button reports in the background. The bridge does **not** use undocumented XboxGIP subscriptions or patch any driver.
+
+For v0.2.4-beta.2, DirectGameInput.dll initially sends controller commands through GameInput; USBPcap still captures button reports. If direct USB raises a qualifying I/O or missing native library/entry-point error before receiving a report, the mapper tries the installed Space Station component. Once fallback receives a valid report, it remains preferred until controller discovery fails and resets backend selection. Standalone hardware behavior is unverified.
 
 ## Updates
 
@@ -41,7 +52,7 @@ Open the **Updates** tab and select **Check for updates**, then **Download and i
 * The original experimental private-driver reader was withdrawn after a watchdog crash. It is not included in this repository or installer.
 * A game's support for mixed controller and simulated keyboard input can vary. Anti-cheat compatibility is not established.
 
-If discovery fails, close other mapper/capture processes, confirm the official Store app is installed, check that the controller is connected by USB, and restart after installing USBPcap. The **Device report** button creates a local report; review it before sharing because it can contain device identifiers.
+If discovery fails, close competing mapper/capture processes, confirm USBPcap is installed, restart after installing it, and check the wired connection. For beta.2, verify GameInput if direct USB fails; Space Station may be installed as a fallback. Earlier stable releases require the Store component. Direct USB diagnostics are written to `%LOCALAPPDATA%\FlydigiKeyMapper\direct-usb.txt` when errors occur. The **Device report** button creates a local report; review it before sharing because it can contain device identifiers.
 
 ## Build and release
 
