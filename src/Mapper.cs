@@ -7,7 +7,7 @@ sealed partial class Mapper : Form, IMessageFilter
 {
     readonly string config = AppPaths.Configuration;
     readonly Settings settings;
-    readonly VendorInput? vendor;
+    readonly IsolatedVendorInput? vendor;
     readonly ForegroundTracker foreground = new();
     readonly System.Windows.Forms.Timer pollTimer = new() { Interval = 10 };
     readonly NotifyIcon tray = new();
@@ -55,7 +55,7 @@ sealed partial class Mapper : Form, IMessageFilter
             settings.Normalize();
             loadError = "Could not read settings. " + ex.Message;
         }
-        vendor = hardware ? new VendorInput() : null;
+        vendor = hardware ? new IsolatedVendorInput() : null;
         BuildStudio();
         if (loadError is not null) Report(loadError);
         if (hardware) ConfigureTray();
@@ -75,7 +75,7 @@ sealed partial class Mapper : Form, IMessageFilter
         };
         if (hardware)
         {
-            pollTimer.Tick += (_, _) => PollInputs();
+            pollTimer.Tick += (_, _) => PollSafely(PollInputs);
             pollTimer.Start();
         }
         loading = false;
@@ -144,6 +144,11 @@ sealed partial class Mapper : Form, IMessageFilter
 
     void ReadStartup()
     {
+        if (AppPaths.Portable)
+        {
+            startupSwitch.Enabled = false;
+            return;
+        }
         try
         {
             bool legacy = StartupTask.LegacyEnabled;
@@ -159,7 +164,7 @@ sealed partial class Mapper : Form, IMessageFilter
 
     void ChangeStartup()
     {
-        if (loading || !hardware) return;
+        if (loading || !hardware || AppPaths.Portable) return;
         try
         {
             StartupTask.Set(startupSwitch.Checked);
@@ -226,6 +231,19 @@ sealed partial class Mapper : Form, IMessageFilter
         }
         active.RemoveWhere(input => input.StartsWith(prefix, StringComparison.Ordinal));
         active.UnionWith(next);
+    }
+
+    void PollSafely(Action poll)
+    {
+        try { poll(); }
+        catch (Exception ex) when (ex is not AccessViolationException and not OutOfMemoryException)
+        {
+            pollTimer.Stop();
+            outputAllowed = false;
+            try { InterruptOutput(); } catch (Exception e) { Debug.WriteLine(e); }
+            try { File.AppendAllText(AppPaths.FilePath("poll-errors.txt"), $"{DateTime.UtcNow:O} {ex}\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            Report("Input polling stopped after an error. Restart the mapper.");
+        }
     }
 
     void PollInputs()
@@ -521,6 +539,17 @@ sealed partial class Mapper : Form, IMessageFilter
         Check(preview.LeftTrigger > 0 && preview.RightTrigger == 0 && preview.LeftStick.X < 0
             && preview.LeftStick.Y < 0 && preview.RightStick.IsEmpty,
             "Preview handles analog triggers, stick direction, and neutral jitter");
+        mapper.pollTimer.Start();
+        mapper.PollSafely(() => throw new InvalidOperationException("Injected polling failure"));
+        Check(!mapper.pollTimer.Enabled && !mapper.outputAllowed, "Polling failure stops output");
+        using var worker = new IsolatedVendorInput("--vendor-worker-test");
+        Check(SpinWait.SpinUntil(() => worker.Poll().Contains("V:10"), 5000),
+            "Windows GUI worker writes to redirected standard output");
+        Check(SpinWait.SpinUntil(() => worker.Poll().Length == 0, 900),
+            "A silent worker expires stale input");
+        Check(SpinWait.SpinUntil(() => worker.Info.Contains("stopped after repeated failures"), 20000),
+            "Malformed worker snapshots trigger bounded restarts");
+        Check(worker.Poll().Length == 0, "Exhausted worker retries clear input");
         return string.Join(Environment.NewLine, results);
     }
 }

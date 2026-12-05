@@ -28,6 +28,11 @@ sealed class UpdatesPage : UserControl
         check = Ui.Button("Check for updates", async (_, _) => await Check(), ButtonKind.Primary);
         download = Ui.Button("Download and install", async (_, _) => await Install());
         download.Enabled = false;
+        if (AppPaths.Portable)
+        {
+            check.Enabled = false;
+            state.Text = "Installer updates are disabled in the portable build.";
+        }
         var release = Ui.Button("View on GitHub", (_, _) => Open(latest?.Page.AbsoluteUri ?? UpdateService.RepositoryUrl + "/releases"));
         foreach (var button in new[] { check, download, release }) button.Margin = new Padding(0, 2, 8, 2);
         buttons.Controls.Add(check, 0, 0);
@@ -44,12 +49,9 @@ sealed class UpdatesPage : UserControl
         releaseNotes.Controls.Add(releases);
 
         var dependencies = new Surface();
-        var requirements = Ui.Rows(28, 29, 38);
+        var requirements = Ui.Rows(28, 29);
         requirements.Controls.Add(Ui.Text("USB requirements", 14, true), 0, 0);
-        requirements.Controls.Add(Ui.Text("USBPcap and Flydigi Space Station for Xbox are required. Close Space Station while mapping.", 9, tone: Tone.Muted), 0, 1);
-        var links = Ui.Columns(187, -100);
-        links.Controls.Add(Ui.Button("Open Microsoft Store", (_, _) => Open(VendorRuntime.StoreUrl)), 0, 0);
-        requirements.Controls.Add(links, 0, 2);
+        requirements.Controls.Add(Ui.Text("Direct USB uses the Windows Xbox controller driver and USBPcap.", 9, tone: Tone.Muted), 0, 1);
         dependencies.Controls.Add(requirements);
 
         var page = Ui.Rows(163, 13, 192, 13, 127, 0);
@@ -65,7 +67,7 @@ sealed class UpdatesPage : UserControl
         catch (Exception ex) { state.Text = "Could not open the link. " + ex.Message; }
     }
  async Task Install(){
-  if(latest==null||installing)return;
+  if(AppPaths.Portable||latest==null||installing)return;
   installing=true;check.Enabled=false;download.Enabled=false;
   try{
    state.Text="Downloading update…";

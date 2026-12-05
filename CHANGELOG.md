@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.4
+
+* Use the Windows GIP provider and USBPcap to map wired Vader 5S extra buttons without Space Station.
+* Isolate native controller handling in a worker so controller errors do not close the mapper.
+* Retry controller discovery automatically after a USB reconnect.
+
 ## 0.2.3
 
 * Stack the standard triggers above the bumpers on the front preview, with the custom bumpers on the rear.

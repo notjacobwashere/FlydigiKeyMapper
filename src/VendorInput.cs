@@ -3,12 +3,13 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 namespace FlydigiKeyMapper;
 sealed class VendorInput:IDisposable {
- [DllImport("VendorBridge.dll",CallingConvention=CallingConvention.Cdecl,CharSet=CharSet.Unicode)] static extern int BridgeOpen(string path);
- [DllImport("VendorBridge.dll",CallingConvention=CallingConvention.Cdecl)] static extern void BridgeClose();
- [DllImport("VendorBridge.dll",CallingConvention=CallingConvention.Cdecl,CharSet=CharSet.Unicode)] static extern int FindController(string control,out ushort address);
+ [DllImport("DirectGip.dll", CallingConvention = CallingConvention.Cdecl)] static extern int DirectOpen();
+ [DllImport("DirectGip.dll", CallingConvention = CallingConvention.Cdecl)] static extern int DirectSend(byte command);
+ [DllImport("DirectGip.dll", CallingConvention = CallingConvention.Cdecl)] static extern void DirectClose();
+ [DllImport("DirectGip.dll",CallingConvention=CallingConvention.Cdecl,CharSet=CharSet.Unicode)] static extern int FindController(string control,out ushort address);
  public static readonly int[] Codes={0x10,0x11,0x16,0x17,0x12,0x13};
  public static readonly string[] Names={"C","Z","LM","RM","M1","M2"};
- readonly CancellationTokenSource stop=new();readonly Task? reader;bool opened,disposed;int code=0x64;long received;string info="Connecting to USB background reader…";
+ readonly CancellationTokenSource stop=new();readonly Task? reader;bool disposed;int code=0x64;long received;string info="Connecting to USB background reader…";
  public string Info=>Volatile.Read(ref info);
  void Status(string value)=>Volatile.Write(ref info,value);
  public VendorInput(){reader=Task.Run(ReadLoop);}
@@ -25,17 +26,130 @@ sealed class VendorInput:IDisposable {
   else if(hr==unchecked((int)0x80070005))throw new IOException("Run the mapper as administrator to access USBPcap.");
  }
  if(targets.Count!=1)throw new IOException("Connect one Vader 5S by USB. If USBPcap was just installed, restart Windows first.");return targets[0];
- } async Task ReadLoop(){string cli=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"USBPcap","USBPcapCMD.exe");while(!stop.IsCancellationRequested){
- try{if(!opened){Status("Finding Flydigi Store component…");string component=await VendorRuntime.Locate(stop.Token);int hr=BridgeOpen(component);if(hr<0)throw new IOException($"Flydigi component failed: 0x{hr:X8}");opened=true;}if(!File.Exists(cli))throw new IOException("USBPcap is required for background input.");Status("Locating Flydigi USB capture address…");var target=await Target(cli);
- using var p=new Process{StartInfo=StartInfo(cli,"-d",target.control,"--devices",target.address.ToString(),"-s","65535","-b","1048576","-o","-")};p.Start();var errors=p.StandardError.ReadToEndAsync();Status("USB background reader connected; press an extra button.");
- using var connection=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);connection.CancelAfter(5000);try{await UsbCaptureDecoder.ReadPcap(p.StandardOutput.BaseStream,target.bus,target.address,k=>{Volatile.Write(ref code,k);Interlocked.Exchange(ref received,Environment.TickCount64);connection.CancelAfter(5000);},connection.Token);}finally{if(!p.HasExited)p.Kill(true);await p.WaitForExitAsync();await errors;}
- if(!stop.IsCancellationRequested)throw new IOException("USB capture ended; reconnecting…");
- }catch(OperationCanceledException)when(stop.IsCancellationRequested){break;}catch(Exception e){Status("USB reader: "+e.Message);}
- Interlocked.Exchange(ref received,0);Volatile.Write(ref code,0x64);try{await Task.Delay(2500,stop.Token);}catch(OperationCanceledException){break;}
- }}
- public string[] Poll(){long age=Environment.TickCount64-Interlocked.Read(ref received);int key=Volatile.Read(ref code);if(Interlocked.Read(ref received)>0&&age<500){Status("Vader 5S • USB background input active");return Codes.Contains(key)?[$"V:{key:X2}"]:[];}return [];}
- public void Dispose(){if(disposed)return;disposed=true;stop.Cancel();try{reader?.Wait(3000);}catch(AggregateException){}if(opened){opened=false;BridgeClose();}}
+ }
+
+ async Task ReadLoop()
+ {
+     var cli = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+         "USBPcap", "USBPcapCMD.exe");
+     string? lastError = null;
+
+
+     while (!stop.IsCancellationRequested)
+     {
+
+         try
+         {
+             if (!File.Exists(cli)) throw new IOException("Install USBPcap and restart Windows.");
+             Status("Looking for one wired Vader 5S…");
+             var target = await Target(cli);
+             await ReadDirect(cli, target);
+         }
+         catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+         catch (Exception error) when (error is not AccessViolationException)
+         {
+             Status(error.Message);
+             Log(error.Message, ref lastError);
+         }
+         Interlocked.Exchange(ref received, 0);
+         Volatile.Write(ref code, 0x64);
+         try { await Task.Delay(2500, stop.Token); }
+         catch (OperationCanceledException) { break; }
+     }
+ }
+
+ async Task ReadDirect(string cli, (string control, ushort bus, ushort address) target)
+ {
+     Check(DirectOpen(), "opening Vader 5S");
+     try { await Capture(cli, target); }
+     finally { DirectClose(); }
+ }
+ static void Log(string message, ref string? lastError)
+ {
+     if (message == lastError) return;
+     lastError = message;
+     try
+     {
+         File.AppendAllText(AppPaths.FilePath("direct-usb.txt"),
+             $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+     }
+     catch (IOException) { }
+     catch (UnauthorizedAccessException) { }
+ }
+
+ async Task Capture(string cli, (string control, ushort bus, ushort address) target)
+ {
+     using var capture = new Process { StartInfo = StartInfo(cli, "-d", target.control,
+         "--devices", target.address.ToString(), "-s", "65535", "-b", "1048576", "-o", "-") };
+     capture.Start();
+     var errors = capture.StandardError.ReadToEndAsync();
+     using var connection = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+     Task monitor = Task.CompletedTask;
+     try
+     {
+         // Start consuming the capture before enabling the controller stream.
+         var captureTask = UsbCaptureDecoder.ReadPcap(capture.StandardOutput.BaseStream, target.bus, target.address,
+             key =>
+             {
+                 Volatile.Write(ref code, key);
+                 Interlocked.Exchange(ref received, Environment.TickCount64);
+             }, connection.Token);
+         monitor = RunCommands(connection);
+         try
+         {
+             await captureTask;
+             if (!connection.IsCancellationRequested)
+                 throw new EndOfStreamException("USBPcap closed the capture stream.");
+         }
+         catch (OperationCanceledException) when (connection.IsCancellationRequested) { }
+         catch (EndOfStreamException error)
+         {
+             if (!capture.HasExited)
+                 throw;
+             string detail = (await errors).Trim();
+             throw new IOException($"USBPcap exited with code {capture.ExitCode}: {detail}", error);
+         }
+     }
+     finally
+     {
+         Interlocked.Exchange(ref received, 0);
+         connection.Cancel();
+         if (!capture.HasExited) capture.Kill(true);
+         await capture.WaitForExitAsync();
+         await errors;
+         await monitor;
+     }
+ }
+
+ async Task RunCommands(CancellationTokenSource connection)
+ {
+     long started = Environment.TickCount64;
+     try
+     {
+         while (!connection.IsCancellationRequested)
+         {
+             if (Interlocked.Read(ref received) == 0 && Environment.TickCount64 - started >= 5000)
+                 throw new IOException("No initial extra-button report from the direct USB controller.");
+             Check(DirectSend(0x16), "sending stream-start command");
+             Check(DirectSend(0x85), "sending heartbeat command");
+             if (Interlocked.Read(ref received) == 0)
+                 Status("Direct USB commands sent; waiting for extra-button reports…");
+             await Task.Delay(1000, connection.Token);
+         }
+     }
+     catch (OperationCanceledException) when (connection.IsCancellationRequested) { }
+     finally
+     {
+         connection.Cancel();
+         DirectSend(0x18);
+     }
+ }
+
+ static void Check(int result, string operation)
+ {
+     if (result < 0) throw new IOException($"Windows GIP error 0x{result:X8} while {operation}.");
+ }
+
+ public string[] Poll(out bool fresh){long timestamp=Interlocked.Read(ref received);int key=Volatile.Read(ref code);fresh=timestamp>0&&Environment.TickCount64-timestamp<500;if(fresh){Status("Vader 5S • direct USB input active");return Codes.Contains(key)?[$"V:{key:X2}"]:[];}return [];}
+ public void Dispose(){if(disposed)return;disposed=true;stop.Cancel();try{reader?.Wait(3000);}catch(AggregateException){}}
 }
-
-
-
