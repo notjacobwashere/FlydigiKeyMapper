@@ -54,11 +54,23 @@ sealed class UpdatesPage : UserControl
         requirements.Controls.Add(Ui.Text("Direct USB uses the Windows Xbox controller driver and USBPcap.", 9, tone: Tone.Muted), 0, 1);
         dependencies.Controls.Add(requirements);
 
-        var page = Ui.Rows(163, 13, 192, 13, 127, 0);
+        var overlay = new Surface();
+        var overlayContents = Ui.Rows(28, 29, 38);
+        overlayContents.Controls.Add(Ui.Text("Flydigi OBS Overlay", 14, true), 0, 0);
+        overlayContents.Controls.Add(Ui.Text("Show your controller inputs in OBS Studio.", 9, tone: Tone.Muted), 0, 1);
+        var overlayActions = Ui.Columns(190, -100);
+        var overlayLink = Ui.Button("Open overlay on GitHub", (_, _) => Open("https://github.com/notjacobwashere/OBS"));
+        overlayLink.Margin = new Padding(0, 2, 8, 2);
+        overlayActions.Controls.Add(overlayLink, 0, 0);
+        overlayContents.Controls.Add(overlayActions, 0, 2);
+        overlay.Controls.Add(overlayContents);
+
+        var page = Ui.Rows(163, 13, 127, 13, 192, 13, 127, 0);
         page.Controls.Add(version, 0, 0);
-        page.Controls.Add(releaseNotes, 0, 2);
-        page.Controls.Add(dependencies, 0, 4);
-        Controls.Add(Mapper.ScrollPage(page, 508));
+        page.Controls.Add(overlay, 0, 2);
+        page.Controls.Add(releaseNotes, 0, 4);
+        page.Controls.Add(dependencies, 0, 6);
+        Controls.Add(Mapper.ScrollPage(page, 648));
     }
 
     void Open(string url)

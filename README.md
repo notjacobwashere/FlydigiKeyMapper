@@ -16,6 +16,8 @@ Use **Settings** to choose an appearance, accent color, startup behavior, tray n
 
 Use **Download and install** on the **Updates** page to upgrade automatically. Windows may ask for administrator approval. Setup opens the mapper when finished and upgrades preserve your mappings.
 
+Use the [Flydigi OBS Overlay](https://github.com/notjacobwashere/OBS) to display standard controller input and the Vader 5S extra buttons in OBS Studio. It also supports optional mouse and keyboard handoff with [InputUI For OBS](https://github.com/notjacobwashere/InputUI-For-OBS).
+
 Windows 10/11 x64. Administrator approval is required. The mapper installer is unsigned. Wireless connections and simultaneous extra-button combinations are not supported reliably.
 
 [Report a problem](https://github.com/notjacobwashere/FlydigiKeyMapper/issues) · [Technical details and building](docs/TECHNICAL.md) · [License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)
