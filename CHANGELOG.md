@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+* Show Page Up and Page Down by their usual names in the key picker. Existing mappings are unchanged. Thanks to @ZeroEthereal (#5).
+
 ## 0.2.4
 
 * Use the Windows GIP provider and USBPcap to map wired Vader 5S extra buttons without Space Station.
