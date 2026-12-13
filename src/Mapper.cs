@@ -466,6 +466,9 @@ sealed partial class Mapper : Form, IMessageFilter
             "Numpad Enter remains distinct from Enter");
         Check(Native.ScanCode((int)Keys.NumPad0) != Native.ScanCode((int)Keys.Insert)
             && Native.ScanCode((int)Keys.NumPad0) != 0, "Numpad zero remains distinct from Insert");
+        Check(new KeyChoice((int)Keys.PageUp).ToString() == "Page Up"
+            && new KeyChoice((int)Keys.PageDown).ToString() == "Page Down",
+            "Page keys use explicit labels");
         Check(mapper.settings.Maps.Count == 6, "Six mapping slots");
         Check(StartupTask.Definition(@"C:\Test & Space\mapper.exe", "S-1-5-21-123").Contains("HighestAvailable")
             && System.Xml.Linq.XDocument.Parse(StartupTask.Definition(@"C:\Test & Space\mapper.exe", "S-1-5-21-123"))
@@ -562,6 +565,7 @@ sealed record KeyChoice(int Code)
         0x1000 => "Numpad Enter",
         >= 96 and <= 105 => $"Numpad {Code - 96}",
         >= 48 and <= 57 => ((char)Code).ToString(),
+        (int)Keys.PageUp => "Page Up", (int)Keys.PageDown => "Page Down",
         (int)Keys.Add => "Numpad +", (int)Keys.Subtract => "Numpad −",
         (int)Keys.Multiply => "Numpad ×", (int)Keys.Divide => "Numpad ÷",
         (int)Keys.Decimal => "Numpad .", (int)Keys.Back => "Backspace",
