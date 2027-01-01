@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7
+
+* Automatically restart the USB worker after repeated failures, with a capped retry delay.
+* Reset the Windows GIP registration when the wired controller repeatedly fails to open, and reconnect when the extra-button stream stalls.
+* Clear stale input during recovery and wait for a physical release before resuming held button mappings.
+* Improve heartbeat timeout diagnostics and verify recovery after three consecutive failures.
+
 ## 0.2.6
 
 * Show Page Up and Page Down by their usual names in the key picker. Existing mappings are unchanged. Thanks to @ZeroEthereal (#5).

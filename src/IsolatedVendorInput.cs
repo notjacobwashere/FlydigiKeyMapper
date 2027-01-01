@@ -6,7 +6,7 @@ namespace FlydigiKeyMapper;
 sealed class IsolatedVendorInput : IDisposable
 {
     internal sealed record Snapshot(string Info, string[] Inputs, bool HasFreshInput = false);
-    const int RetryLimit = 3;
+    const int FastRetryLimit = 3;
     const int FreshnessMs = 500;
     readonly string workerMode;
     readonly CancellationTokenSource stop = new();
@@ -25,23 +25,28 @@ sealed class IsolatedVendorInput : IDisposable
     async Task Supervise()
     {
         int failures = 0;
+        bool recovering = false;
         while (!stop.IsCancellationRequested)
         {
             try
             {
                 using var p = new Process { StartInfo = new ProcessStartInfo(Environment.ProcessPath!) {
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true,
-                    ArgumentList = { workerMode } } };
+                    ArgumentList = { workerMode == "--vendor-worker-test" && failures >= FastRetryLimit
+                        ? "--vendor-worker-recovered-test" : workerMode } } };
                 p.Start();
                 long started = Environment.TickCount64;
-                bool waitingForRelease = failures > 0;
+                bool waitingForRelease = recovering;
                 try
                 {
                     while (!stop.IsCancellationRequested)
                     {
                         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                        timeout.CancelAfter(3000);
-                        var line = await p.StandardOutput.ReadLineAsync(timeout.Token);
+                        timeout.CancelAfter(8000);
+                        string? line;
+                        try { line = await p.StandardOutput.ReadLineAsync(timeout.Token); }
+                        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+                        { throw new IOException("USB worker heartbeat timed out."); }
                         if (line is null)
                         {
                             await p.WaitForExitAsync(timeout.Token);
@@ -80,8 +85,12 @@ sealed class IsolatedVendorInput : IDisposable
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
-            if (++failures >= RetryLimit) { Publish(new("USB worker stopped after repeated failures; restart mapper.", [])); break; }
-            try { await Task.Delay(2500, stop.Token); } catch (OperationCanceledException) { break; }
+            recovering = true;
+            failures = Math.Min(failures + 1, FastRetryLimit + 2);
+            int delay = failures <= FastRetryLimit ? 2500 : failures == FastRetryLimit + 1 ? 5000 : 15000;
+            if (failures >= FastRetryLimit)
+                Publish(new($"USB worker recovering automatically; retry in {delay / 1000.0:0.#} seconds.", []));
+            try { await Task.Delay(delay, stop.Token); } catch (OperationCanceledException) { break; }
         }
     }
     public void Dispose()
@@ -104,9 +113,24 @@ sealed class IsolatedVendorInput : IDisposable
             parentClosed.Wait();
             return;
         }
+        if (mode == "--vendor-worker-recovered-test")
+        {
+            output.WriteLine(JsonSerializer.Serialize(new Snapshot("Recovered worker held input", ["V:10"], true)));
+            if (parentClosed.Wait(500)) return;
+            output.WriteLine(JsonSerializer.Serialize(new Snapshot("Recovered worker released input", [], true)));
+            if (parentClosed.Wait(500)) return;
+            while (!parentClosed.Wait(25))
+                output.WriteLine(JsonSerializer.Serialize(new Snapshot("Recovered worker ready", ["V:10"], true)));
+            return;
+        }
         using var vendor = new VendorInput();
         while (!parentClosed.Wait(25))
         {
+            if (vendor.ReaderCompleted)
+            {
+                output.WriteLine(JsonSerializer.Serialize(new Snapshot(vendor.Info, [])));
+                return;
+            }
             var buttons = vendor.Poll(out bool fresh);
             output.WriteLine(JsonSerializer.Serialize(new Snapshot(vendor.Info, buttons, fresh)));
         }

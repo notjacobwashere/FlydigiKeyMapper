@@ -550,9 +550,13 @@ sealed partial class Mapper : Form, IMessageFilter
             "Windows GUI worker writes to redirected standard output");
         Check(SpinWait.SpinUntil(() => worker.Poll().Length == 0, 900),
             "A silent worker expires stale input");
-        Check(SpinWait.SpinUntil(() => worker.Info.Contains("stopped after repeated failures"), 20000),
-            "Malformed worker snapshots trigger bounded restarts");
-        Check(worker.Poll().Length == 0, "Exhausted worker retries clear input");
+        Check(SpinWait.SpinUntil(() => worker.Info.Contains("recovering automatically"), 20000),
+            "Worker retries continue after three consecutive failures");
+        Check(worker.Poll().Length == 0, "Worker retries clear input");
+        Check(SpinWait.SpinUntil(() => worker.Info == "Recovered worker held input", 10000) && worker.Poll().Length == 0,
+            "A held input remains suppressed when the worker recovers");
+        Check(SpinWait.SpinUntil(() => worker.Info == "Recovered worker ready" && worker.Poll().Contains("V:10"), 5000),
+            "A fresh press is delivered after worker recovery and release");
         return string.Join(Environment.NewLine, results);
     }
 }

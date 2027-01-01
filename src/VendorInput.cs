@@ -11,6 +11,7 @@ sealed class VendorInput:IDisposable {
  public static readonly string[] Names={"C","Z","LM","RM","M1","M2"};
  readonly CancellationTokenSource stop=new();readonly Task? reader;bool disposed;int code=0x64;long received;string info="Connecting to USB background reader…";
  public string Info=>Volatile.Read(ref info);
+ public bool ReaderCompleted => reader?.IsCompleted == true;
  void Status(string value)=>Volatile.Write(ref info,value);
  public VendorInput(){reader=Task.Run(ReadLoop);}
  static ProcessStartInfo StartInfo(string file,params string[] args){var s=new ProcessStartInfo(file){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};foreach(string a in args)s.ArgumentList.Add(a);return s;}
@@ -33,6 +34,7 @@ sealed class VendorInput:IDisposable {
      var cli = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
          "USBPcap", "USBPcapCMD.exe");
      string? lastError = null;
+     int openFailures = 0;
 
 
      while (!stop.IsCancellationRequested)
@@ -44,12 +46,21 @@ sealed class VendorInput:IDisposable {
              Status("Looking for one wired Vader 5S…");
              var target = await Target(cli);
              await ReadDirect(cli, target);
+             openFailures = 0;
          }
          catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
          catch (Exception error) when (error is not AccessViolationException)
          {
              Status(error.Message);
              Log(error.Message, ref lastError);
+             openFailures = error is GipException { Result: unchecked((int)0x8007048F), Operation: "opening Vader 5S" }
+                 ? openFailures + 1 : 0;
+             if (openFailures >= 3)
+             {
+                 Interlocked.Exchange(ref received, 0);
+                 Status("Windows GIP device registration stalled; restarting USB worker.");
+                 return;
+             }
          }
          Interlocked.Exchange(ref received, 0);
          Volatile.Write(ref code, 0x64);
@@ -128,8 +139,9 @@ sealed class VendorInput:IDisposable {
      {
          while (!connection.IsCancellationRequested)
          {
-             if (Interlocked.Read(ref received) == 0 && Environment.TickCount64 - started >= 5000)
-                 throw new IOException("No initial extra-button report from the direct USB controller.");
+             long lastReport = Interlocked.Read(ref received);
+             if (Environment.TickCount64 - (lastReport == 0 ? started : lastReport) >= 10000)
+                 throw new IOException("No recent extra-button report from the direct USB controller.");
              Check(DirectSend(0x16), "sending stream-start command");
              Check(DirectSend(0x85), "sending heartbeat command");
              if (Interlocked.Read(ref received) == 0)
@@ -145,9 +157,14 @@ sealed class VendorInput:IDisposable {
      }
  }
 
+ sealed class GipException(int result, string operation) : IOException($"Windows GIP error 0x{result:X8} while {operation}.")
+ {
+     public int Result { get; } = result;
+     public string Operation { get; } = operation;
+ }
  static void Check(int result, string operation)
  {
-     if (result < 0) throw new IOException($"Windows GIP error 0x{result:X8} while {operation}.");
+     if (result < 0) throw new GipException(result, operation);
  }
 
  public string[] Poll(out bool fresh){long timestamp=Interlocked.Read(ref received);int key=Volatile.Read(ref code);fresh=timestamp>0&&Environment.TickCount64-timestamp<500;if(fresh){Status("Vader 5S • direct USB input active");return Codes.Contains(key)?[$"V:{key:X2}"]:[];}return [];}
